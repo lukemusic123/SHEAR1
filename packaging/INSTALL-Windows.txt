@@ -1,0 +1,19 @@
+SHEAR for Windows
+=================
+
+1. Copy the folder "Shear.vst3" into:
+
+       C:\Program Files\Common Files\VST3
+
+   (Open that folder in File Explorer, paste, and click Continue if Windows asks for permission.)
+
+2. Open your DAW and rescan your plugins. Every DAW has a "rescan" or "find new plugins"
+   button in its plugin settings.
+
+3. Shear will appear in your plugin list under "Shear Audio". Put it on a track like any other effect.
+
+No DAW handy? Double-click Shear.exe to run it on its own (you will need to pick an audio input).
+Windows may say "Windows protected your PC" because the file is not signed.
+Click "More info", then "Run anyway".
+
+Settings and what the controls do are in README.md.

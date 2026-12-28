@@ -1,0 +1,119 @@
+# Builds Shear for Windows, Mac and Linux on GitHub's own computers, so you do not need
+# to install a compiler. Runs when you push to main, on pull requests, when you press
+# "Run workflow" on the Actions tab, and when you push a version tag such as v0.1.0
+# (a tag also publishes the downloads on the Releases page).
+
+name: Build Shear
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false   # one system failing does not stop the others
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            configure: -A x64
+          - name: macOS
+            os: macos-latest
+            configure: -DCMAKE_BUILD_TYPE=Release
+          - name: Linux
+            os: ubuntu-24.04
+            configure: -DCMAKE_BUILD_TYPE=Release
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config zip \
+            libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libfreetype-dev \
+            libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev
+
+      - name: Configure (downloads JUCE)
+        shell: bash
+        run: cmake -B build ${{ matrix.configure }}
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel
+
+      - name: Run the DSP tests
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Collect the plugin files
+        shell: bash
+        run: bash packaging/package.sh "${{ matrix.name }}"
+
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "dist/Shear-${{ matrix.name }}" -DestinationPath "dist/Shear-${{ matrix.name }}.zip"
+
+      - name: Zip (Mac)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Shear-${{ matrix.name }}" "dist/Shear-${{ matrix.name }}.zip"
+
+      - name: Zip (Linux)
+        if: runner.os == 'Linux'
+        run: cd dist && zip -r -y "Shear-${{ matrix.name }}.zip" "Shear-${{ matrix.name }}"
+
+      - name: Keep the download
+        uses: actions/upload-artifact@v7
+        with:
+          name: Shear-${{ matrix.name }}
+          path: dist/Shear-${{ matrix.name }}.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  # Only runs for tags like v0.1.0: puts the zips on the Releases page.
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the builds
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          find dist -name '*.zip' | sort
+          files=$(find dist -name '*.zip' | sort)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber
+          else
+            gh release create "$TAG" $files --title "Shear $TAG" --generate-notes
+          fi

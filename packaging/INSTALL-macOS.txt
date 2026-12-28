@@ -1,0 +1,19 @@
+SHEAR for Mac
+=============
+
+1. Put the files here (in Finder: Go menu > Go to Folder..., then paste the path):
+
+     Shear.vst3      ->  ~/Library/Audio/Plug-Ins/VST3
+     Shear.component ->  ~/Library/Audio/Plug-Ins/Components     (this one is for Logic and GarageBand)
+
+2. macOS blocks files that came from the internet and are not signed by a paid Apple developer account.
+   Open Terminal, paste this whole line and press Return:
+
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Shear.vst3 ~/Library/Audio/Plug-Ins/Components/Shear.component
+
+   For the standalone app, type the same command up to "quarantine " and then drag Shear.app into the
+   Terminal window and press Return.
+
+3. Open your DAW and rescan plugins (Logic Pro rescans by itself when it starts; restart it).
+
+Shear appears under "Shear Audio".  Settings and what the controls do are in README.md.
