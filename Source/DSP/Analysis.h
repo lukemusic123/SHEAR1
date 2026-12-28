@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 // Data that the audio thread publishes for the UI.  Everything here is lock-free:
 // the audio thread only ever writes, the UI thread only ever reads.
@@ -27,6 +28,17 @@ inline void atomicMin (std::atomic<float>& a, float v) noexcept
 class ScopeRing
 {
 public:
+    // The sample storage lives on the heap: it is half a megabyte, which would overflow
+    // Windows' 1 MB default stack when an engine is created as a local variable.
+    ScopeRing() : inData (new std::atomic<float>[size]), outData (new std::atomic<float>[size])
+    {
+        for (uint32_t i = 0; i < size; ++i)
+        {
+            inData[i].store (0.0f, std::memory_order_relaxed);
+            outData[i].store (0.0f, std::memory_order_relaxed);
+        }
+    }
+
     static constexpr uint32_t size = 1u << 16;
     static constexpr uint32_t mask = size - 1;
     static constexpr int maxReadable = (int) size - 4096;
@@ -61,7 +73,7 @@ public:
     uint32_t getHead() const noexcept { return head.load (std::memory_order_acquire); }
 
 private:
-    std::array<std::atomic<float>, size> inData {}, outData {};
+    std::unique_ptr<std::atomic<float>[]> inData, outData;
     std::atomic<uint32_t> head { 0 };
 };
 
