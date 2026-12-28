@@ -3,6 +3,12 @@
 //   cmake --build build --target ShearTests
 //   ./build/ShearTests
 
+#ifdef _WIN32
+ #define NOMINMAX
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+#endif
+
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -536,6 +542,22 @@ void testExtremesAndSwitching()
 
 int main()
 {
+    // print everything straight away, so if something crashes we can see how far the run got
+    std::setvbuf (stdout, nullptr, _IONBF, 0);
+
+   #ifdef _WIN32
+    SetUnhandledExceptionFilter ([] (EXCEPTION_POINTERS* e) -> LONG
+    {
+        std::printf ("\nCRASH: exception code 0x%08lX at address %p\n",
+                     (unsigned long) e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress);
+        if (e->ExceptionRecord->ExceptionCode == 0xC0000005 && e->ExceptionRecord->NumberParameters >= 2)
+            std::printf ("  access violation: %s address %p\n",
+                         e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+                         (void*) e->ExceptionRecord->ExceptionInformation[1]);
+        return EXCEPTION_EXECUTE_HANDLER;
+    });
+   #endif
+
     std::printf ("Shear engine tests\n");
 
     testShaperMath();
