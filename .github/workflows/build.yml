@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -24,6 +24,8 @@ jobs:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    permissions:
+      contents: write   # only used to attach files to a release when you push a v* tag
     strategy:
       fail-fast: false   # one system failing does not stop the others
       matrix:
@@ -89,31 +91,39 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # Only runs for tags like v0.1.0: puts the zips on the Releases page.
-  release:
-    name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
-    steps:
-      - name: Get the builds
-        uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Publish
+      # Only for tags like v0.1.0: each system adds its own zip to the Releases page as soon as it is built.
+      - name: Publish to the Releases page
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
-          find dist -name '*.zip' | sort
-          files=$(find dist -name '*.zip' | sort)
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" $files --clobber
-          else
-            gh release create "$TAG" $files --title "Shear $TAG" --generate-notes
-          fi
+          # three systems finish at different times: whoever is first creates the release, the others just add files
+          gh release create "$TAG" --title "Shear $TAG" --generate-notes || true
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "$TAG" "dist/Shear-${{ matrix.name }}.zip" --clobber; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+      # Loads the plugin the way a DAW does and exercises it (pluginval). If this fails the downloads above still
+      # exist, but read the log to see why.
+      - name: Check the plugin with pluginval (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          & .\pv\pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests "dist\Shear-Windows\Shear.vst3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the plugin with pluginval (Mac)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          curl -L -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip -d pv
+          pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --skip-gui-tests dist/Shear-macOS/Shear.vst3
